@@ -98,7 +98,7 @@ def assemble(kit, project):
     end = reference.index("  ipcMain.handle('mt5-vps:trade-settings'")
     reference = reference[:start] + reference[end:]
     reference = replace_once(reference, "const settings = require('../settings');\nconst loadConfig = require('../../config/load');",
-                             "const {readConfig, saveConfig} = require('../bml-sml/mt5-config');")
+                             "const settings = require('../bml-sml/mt5-config');\nconst {readConfig} = settings;")
     start = reference.index("settings.register('mt5-vps',")
     end = reference.index('\n', reference.index('function readConfig()', start)) + 1
     reference = reference[:start] + reference[end:]
@@ -115,25 +115,9 @@ def assemble(kit, project):
                              "        connection.on('quote:updated', snapshot => {\n"
                              "          publishQuote({...snapshot, provider: 'mt5-vps'});")
     reference = reference.replace(",canRecoverConnection:await tunnelRecovery.available(config)", "")
-    config_writes = [
-        (r'changed', 'followers:next,mirrorAccount:changed.mirrorAccount'),
-        (r'\{\.\.\.(?:config|current),timeExit\}', 'timeExit'),
-    ]
-    if "ipcMain.handle('mt5-vps:save-primary-risk'" in reference:
-        config_writes.append((r'\{\.\.\.config,primaryRiskByAccount:policies\}', 'primaryRiskByAccount:policies'))
-    for field, channel in (
-        ('accountChunkPercents', 'save-account-chunk-percents'),
-        ('accountZoneMultipliers', 'save-account-zone-multipliers'),
-        ('accountNames', 'save-account-names'),
-    ):
-        if f"ipcMain.handle('mt5-vps:{channel}'" in reference:
-            config_writes.append((rf'\{{\.\.\.config,{field}:next\}}', f'{field}:next'))
-    for upstream, fields in config_writes:
-        pattern = rf"if\s*\(!settings\.writeConfig\('mt5-vps',{upstream}\)\)\s*throw Error\('[^'\n]+'\);"
-        reference, count = re.subn(pattern, f'saveConfig({{{fields}}});', reference)
-        if count != 1:
-            raise ValueError(f'Unexpected MT5 configuration write for {fields}')
-    if 'tunnelRecovery' in reference or 'settings.writeConfig' in reference:
+    # Keep upstream validation and complete settings writes intact. The local
+    # adapter implements writeConfig instead of matching individual field lists.
+    if 'tunnelRecovery' in reference or re.search(r'\bsettings\.(?!writeConfig\b)', reference):
         raise ValueError('The updated MT5 service reference needs review')
     (mt5 / 'manifest.js').write_text(reference)
 

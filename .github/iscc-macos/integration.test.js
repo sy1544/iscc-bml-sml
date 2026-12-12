@@ -61,6 +61,9 @@ test('the built app wires MT5 IPC, rejects external callers and starts disabled'
     })).reason, /must originate/);
 
     const configPath = path.join(userData, 'config/mt5-vps.json');
+    const localSettings = require(path.join(project, 'app/services/bml-sml/mt5-config'));
+    assert.throws(() => localSettings.writeConfig('another-service', { enabled: true }), /Unsupported settings service/);
+    assert.equal(fs.existsSync(configPath), false);
     fs.mkdirSync(path.dirname(configPath));
     const enable = tradingEnabled => fs.writeFileSync(configPath, JSON.stringify({ enabled: true, tradingEnabled }));
     let submissions = 0;
@@ -92,7 +95,7 @@ test('the built app wires MT5 IPC, rejects external callers and starts disabled'
     if (handlers.has('mt5-vps:save-account-names')) {
       const config = { enabled: true, tradingEnabled: false, account: 123, server: 'Fake-MT5', endpoint: 'https://example.invalid' };
       fs.writeFileSync(configPath, JSON.stringify(config));
-      const { ACCOUNT_CHUNK_CAPABILITY, ACCOUNT_ZONE_CAPABILITY } = require(path.join(project, 'app/services/mt5-vps/entryAdmission'));
+      const { ACCOUNT_CHUNK_CAPABILITY, ACCOUNT_ZONE_CAPABILITY, FOLLOWERS_ONLY_CAPABILITY } = require(path.join(project, 'app/services/mt5-vps/entryAdmission'));
       const primary = {
         config: { ...config }, remoteAccounts: [],
         capabilities: [ACCOUNT_CHUNK_CAPABILITY, ACCOUNT_ZONE_CAPABILITY],
@@ -111,6 +114,25 @@ test('the built app wires MT5 IPC, rejects external callers and starts disabled'
         const result = await invoke('mt5-vps:' + channel, payload);
         assert.equal(result.status, 'ok', result.reason);
         assert.deepEqual(primary.config[field], expected);
+        assert.deepEqual(JSON.parse(fs.readFileSync(configPath)), primary.config);
+      }
+      if (FOLLOWERS_ONLY_CAPABILITY) {
+        const request = { account: '123', mode: 'balance', percent: 2, tradingEnabled: false };
+        const before = fs.readFileSync(configPath, 'utf8');
+        assert.equal((await invoke('mt5-vps:save-primary-risk', request)).status, 'rejected');
+        assert.equal(fs.readFileSync(configPath, 'utf8'), before);
+        primary.capabilities.push(FOLLOWERS_ONLY_CAPABILITY);
+        servicesApi.execution = { isTradingBusy: () => true };
+        assert.equal((await invoke('mt5-vps:save-primary-risk', request)).status, 'rejected');
+        assert.equal(fs.readFileSync(configPath, 'utf8'), before);
+        servicesApi.execution.isTradingBusy = () => false;
+        assert.equal((await invoke('mt5-vps:save-primary-risk', { ...request, account: '456' })).status, 'rejected');
+        assert.equal(fs.readFileSync(configPath, 'utf8'), before);
+        const result = await invoke('mt5-vps:save-primary-risk', request);
+        assert.equal(result.status, 'ok', result.reason);
+        assert.equal(result.primaryTradingEnabled, false);
+        assert.deepEqual(primary.config.primaryRiskByAccount, { '123': { mode: 'balance', percent: 2 } });
+        assert.equal(primary.config.primaryTradingEnabled, false);
         assert.deepEqual(JSON.parse(fs.readFileSync(configPath)), primary.config);
       }
       assert.equal(submissions, 1, 'Saving account settings must not submit an entry');

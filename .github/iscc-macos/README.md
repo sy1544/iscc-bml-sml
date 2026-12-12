@@ -27,6 +27,10 @@ If an upstream kit changes the integration hooks, the build fails until the
 overlay is adapted. The workflow publishes a release only after both architectures
 pass.
 
+The MT5 settings adapter implements the upstream `writeConfig` API against the
+local user configuration. Upstream validation and complete settings writes stay
+intact, so new settings fields do not require field-by-field build rewrites.
+
 ## Configure signing and notarization
 
 Add these repository secrets under **Settings → Secrets and variables →

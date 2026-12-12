@@ -31,4 +31,11 @@ function saveConfig(changes) {
   }
 }
 
-module.exports = { readConfig, saveConfig };
+// Match the upstream settings API while keeping configuration in userData.
+function writeConfig(service, changes) {
+  if (service !== 'mt5-vps') throw Error('Unsupported settings service');
+  saveConfig(changes);
+  return true;
+}
+
+module.exports = { readConfig, saveConfig, writeConfig };
